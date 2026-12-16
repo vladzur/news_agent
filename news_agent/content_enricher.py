@@ -331,6 +331,10 @@ def enrich_items(
         source = item.get("source", "")
         feed_config = feed_map.get(source)
 
+        # El feed ya trajo el contenido completo: no hace falta descargar la nota
+        if item.get("full_content"):
+            continue
+
         if not _is_feed_enabled(feed_config):
             continue
 

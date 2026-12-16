@@ -9,6 +9,19 @@ from news_agent.rss_fetcher import FeedFetchError, fetch_all, fetch_feed
 from news_agent.scraper import ScrapingError
 
 
+@pytest.fixture(autouse=True)
+def _mock_feed_download(monkeypatch):
+    """Evita descargas reales: los tests simulan el contenido con feedparser.
+
+    Se devuelve la propia URL en bytes para que las pruebas que enrutan por
+    dominio dentro de un mock de feedparser puedan diferenciar cada feed.
+    """
+    monkeypatch.setattr(
+        "news_agent.rss_fetcher._download_feed",
+        lambda url, *args, **kwargs: str(url).encode(),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Fixtures de datos simulados de feedparser
 # ---------------------------------------------------------------------------
@@ -121,8 +134,9 @@ class TestFetchAll:
         """Debe consolidar artículos de todos los feeds exitosos."""
         now = time.gmtime()
 
-        def mock_parse(url):
-            if "a.com" in url:
+        def mock_parse(source):
+            text = source.decode() if isinstance(source, bytes) else str(source)
+            if "a.com" in text:
                 return _make_mock_parsed(
                     entries=[_make_mock_entry("A1", "", "SA1", now, "https://a.com/1")],
                 )
@@ -140,8 +154,9 @@ class TestFetchAll:
         """Si un feed falla, debe registrarlo y continuar con el siguiente."""
         now = time.gmtime()
 
-        def mock_parse(url):
-            if "a.com" in url:
+        def mock_parse(source):
+            text = source.decode() if isinstance(source, bytes) else str(source)
+            if "a.com" in text:
                 raise ConnectionError("Servidor caído")
             return _make_mock_parsed(
                 entries=[_make_mock_entry("B1", "", "SB1", now, "https://b.com/1")],
@@ -290,3 +305,232 @@ class TestFetchAll:
         assert len(result) == 2
         sources = {r["source"] for r in result}
         assert sources == {"Feed RSS", "Feed Scraping"}
+
+
+# ---------------------------------------------------------------------------
+# Tests de extracción ampliada de entradas RSS
+# ---------------------------------------------------------------------------
+
+class TestFetchFeedMetadata:
+    """Pruebas de los metadatos extraídos de cada entrada del feed."""
+
+    def test_uses_updated_parsed_when_published_is_missing(self):
+        """Un feed sin published debe usar updated como fecha de publicación."""
+        updated = time.gmtime(1_700_000_000)
+        entry = {
+            "title": "Nota actualizada",
+            "summary": "Resumen",
+            "updated_parsed": updated,
+            "link": "https://a.com/1",
+        }
+        parsed = _make_mock_parsed(entries=[entry])
+
+        with patch("feedparser.parse", return_value=parsed):
+            result = fetch_feed("Medio", "https://a.com/rss")
+
+        assert result[0]["published_parsed"] == updated
+
+    def test_uses_long_feed_content_as_full_content(self):
+        """Si el feed trae el texto completo, debe conservarlo para el pipeline."""
+        entry = {
+            "title": "Nota completa",
+            "summary": "Resumen corto.",
+            "content": [{"value": "<p>Texto completo mucho más largo.</p>"}],
+            "published_parsed": time.gmtime(),
+            "link": "https://a.com/1",
+        }
+        parsed = _make_mock_parsed(entries=[entry])
+
+        with patch("feedparser.parse", return_value=parsed):
+            result = fetch_feed("Medio", "https://a.com/rss")
+
+        assert result[0]["full_content"] == "<p>Texto completo mucho más largo.</p>"
+        assert result[0]["summary"] == "Resumen corto."
+
+    def test_keeps_summary_when_feed_content_is_shorter(self):
+        """Si el contenido del feed es más corto que el resumen, no lo reemplaza."""
+        entry = {
+            "title": "Nota",
+            "summary": "Resumen amplio y detallado de la noticia.",
+            "content": [{"value": "Corto"}],
+            "published_parsed": time.gmtime(),
+            "link": "https://a.com/1",
+        }
+        parsed = _make_mock_parsed(entries=[entry])
+
+        with patch("feedparser.parse", return_value=parsed):
+            result = fetch_feed("Medio", "https://a.com/rss")
+
+        assert result[0]["full_content"] is None
+
+    def test_extracts_categories_from_tags(self):
+        """Las etiquetas del feed deben viajar al pipeline para filtrar secciones."""
+        entry = {
+            "title": "Nota de deporte",
+            "summary": "Resumen",
+            "published_parsed": time.gmtime(),
+            "link": "https://a.com/1",
+            "tags": [{"term": "Deportes"}, {"term": "Fútbol"}],
+        }
+        parsed = _make_mock_parsed(entries=[entry])
+
+        with patch("feedparser.parse", return_value=parsed):
+            result = fetch_feed("Medio", "https://a.com/rss")
+
+        assert result[0]["categories"] == ["Deportes", "Fútbol"]
+
+    def test_skips_entries_without_title(self):
+        """Una entrada sin título no debe consumir un lugar de la pauta."""
+        entries = [
+            {"title": "   ", "summary": "Sin título", "link": "https://a.com/1"},
+            {"title": "Con título", "summary": "Resumen", "link": "https://a.com/2"},
+        ]
+        parsed = _make_mock_parsed(entries=entries)
+
+        with patch("feedparser.parse", return_value=parsed):
+            result = fetch_feed("Medio", "https://a.com/rss")
+
+        assert [item["title"] for item in result] == ["Con título"]
+
+    def test_raises_feed_error_when_download_and_direct_parse_fail(self):
+        """Si falla la descarga HTTP y la lectura directa, debe informarse el error."""
+        import requests
+
+        with (
+            patch(
+                "news_agent.rss_fetcher._download_feed",
+                side_effect=requests.RequestException("sin red"),
+            ),
+            patch("feedparser.parse", side_effect=ConnectionError("caído")),
+        ):
+            with pytest.raises(FeedFetchError, match="Medio"):
+                fetch_feed("Medio", "https://a.com/rss")
+
+
+# ---------------------------------------------------------------------------
+# Tests de selección de fuentes en fetch_all
+# ---------------------------------------------------------------------------
+
+class TestFetchAllSelection:
+    """Pruebas de filtros, cupos, prioridad y deduplicación por fuente."""
+
+    def test_skips_disabled_feeds(self):
+        """Una fuente con enabled=false no debe consultarse."""
+        feeds = [
+            {"name": "Activa", "url": "https://a.com/rss", "enabled": True},
+            {"name": "Apagada", "url": "https://b.com/rss", "enabled": False},
+        ]
+        item = {
+            "title": "Nota activa",
+            "source": "Activa",
+            "summary": "Resumen",
+            "published_parsed": time.gmtime(),
+            "link": "https://a.com/1",
+        }
+
+        with patch(
+            "news_agent.rss_fetcher.fetch_feed", return_value=[item]
+        ) as mock_fetch:
+            result = fetch_all(feeds)
+
+        assert len(result) == 1
+        mock_fetch.assert_called_once()
+
+    def test_caps_items_per_feed_using_most_recent(self):
+        """El cupo debe priorizar los artículos más recientes del medio."""
+        now = time.gmtime()
+        old = time.gmtime(1_600_000_000)
+        items = [
+            {
+                "title": f"Nota {index}",
+                "source": "Medio",
+                "summary": "Resumen",
+                "published_parsed": old if index < 2 else now,
+                "link": f"https://a.com/{index}",
+            }
+            for index in range(4)
+        ]
+        feeds = [
+            {"name": "Medio", "url": "https://a.com/rss", "max_items": 2}
+        ]
+
+        with patch("news_agent.rss_fetcher.fetch_feed", return_value=items):
+            result = fetch_all(feeds)
+
+        assert len(result) == 2
+        assert {item["title"] for item in result} == {"Nota 2", "Nota 3"}
+
+    def test_keeps_higher_priority_source_on_duplicate_link(self):
+        """Si dos fuentes publican el mismo enlace, conserva la de mayor prioridad."""
+        now = time.gmtime()
+        duplicate = {
+            "title": "Misma noticia",
+            "summary": "Resumen",
+            "published_parsed": now,
+            "link": "https://noticias.cl/1",
+        }
+        feeds = [
+            {"name": "Nacional", "url": "https://b.com/rss", "priority": 1},
+            {"name": "Local", "url": "https://a.com/rss", "priority": 3},
+        ]
+
+        def fake_fetch(name, url, feed):
+            return [dict(duplicate, source=name)]
+
+        with patch("news_agent.rss_fetcher.fetch_feed", side_effect=fake_fetch):
+            result = fetch_all(feeds)
+
+        assert len(result) == 1
+        assert result[0]["source"] == "Local"
+
+    def test_filters_noise_sections_before_consolidating(self):
+        """Las etiquetas de secciones excluidas deben descartarse por fuente."""
+        now = time.gmtime()
+        items = [
+            {
+                "title": "Partido de fútbol",
+                "source": "Diario",
+                "summary": "Resumen",
+                "published_parsed": now,
+                "link": "https://a.com/deporte",
+                "categories": ["El Deportivo"],
+            },
+            {
+                "title": "Noticia política",
+                "source": "Diario",
+                "summary": "Resumen",
+                "published_parsed": now,
+                "link": "https://a.com/politica",
+                "categories": ["Política"],
+            },
+        ]
+        feeds = [{"name": "Diario", "url": "https://a.com/rss"}]
+
+        with patch("news_agent.rss_fetcher.fetch_feed", return_value=items):
+            result = fetch_all(feeds)
+
+        assert [item["title"] for item in result] == ["Noticia política"]
+
+    def test_marks_scope_and_priority_in_items(self):
+        """Los artículos deben conservar el ámbito y la prioridad de su fuente."""
+        item = {
+            "title": "Nota local",
+            "source": "Local",
+            "summary": "Resumen",
+            "published_parsed": time.gmtime(),
+            "link": "https://a.com/1",
+        }
+        feeds = [
+            {
+                "name": "Local",
+                "url": "https://a.com/rss",
+                "scope": "LOCAL",
+                "priority": 3,
+            }
+        ]
+
+        with patch("news_agent.rss_fetcher.fetch_feed", return_value=[item]):
+            result = fetch_all(feeds)
+
+        assert result[0]["scope"] == "local"
+        assert result[0]["priority"] == 3

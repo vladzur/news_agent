@@ -20,7 +20,7 @@ from .config import (
 from .content_enricher import enrich_items
 from .intermediate_writer import save_intermediate
 from .llm_client import LLMClient, LLMClientError
-from .news_filter import filter_items
+from .news_filter import filter_items, is_within_window
 from .prompt_builder import build_system_prompt, build_user_prompt
 from .report_writer import save_report
 from .rss_fetcher import fetch_all
@@ -150,6 +150,23 @@ def run_pipeline(
     # -----------------------------------------------------------------------
     raw_items = fetch_all(feeds)
     logger.info("Total de artículos crudos recolectados: %d.", len(raw_items))
+
+    # -----------------------------------------------------------------------
+    # Paso 3a: Descartar antes de enriquecer lo que ya está fuera de ventana
+    # -----------------------------------------------------------------------
+    # Enriquecer una nota antigua consume una descarga y no llega a la pauta.
+    # La ventana se vuelve a aplicar en filter_items por seguridad.
+    in_window_items = [
+        item
+        for item in raw_items
+        if is_within_window(item.get("published_parsed"))
+    ]
+    if len(in_window_items) != len(raw_items):
+        logger.info(
+            "Se descartan %d artículo(s) fuera de la ventana antes de enriquecer.",
+            len(raw_items) - len(in_window_items),
+        )
+    raw_items = in_window_items
 
     # -----------------------------------------------------------------------
     # Paso 3b: Enriquecer contenido de artículos con resúmenes cortos
