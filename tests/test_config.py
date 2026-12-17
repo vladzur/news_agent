@@ -290,3 +290,80 @@ class TestGetMainTopics:
         monkeypatch.setenv("MAIN_TOPICS", '["Gaza", 123]')
         with pytest.raises(ConfigurationError, match="no es un texto"):
             get_main_topics()
+
+
+class TestLoadRssFeedsMetadata:
+    """Pruebas de validación de los metadatos de selección de fuentes."""
+
+    def _load(self, tmp_path, feeds):
+        file_path = tmp_path / "feeds.json"
+        file_path.write_text(json.dumps(feeds), encoding="utf-8")
+        return load_rss_feeds(str(file_path))
+
+    def test_accepts_valid_metadata(self, tmp_path):
+        """Una fuente con ámbito, prioridad, cupo y filtros debe cargar bien."""
+        feeds = [
+            {
+                "name": "Local",
+                "url": "https://local.cl/feed",
+                "scope": "local",
+                "priority": 3,
+                "max_items": 20,
+                "enabled": True,
+                "exclude_sections": ["Deportes"],
+                "exclude_keywords": ["pronóstico"],
+            }
+        ]
+        result = self._load(tmp_path, feeds)
+        assert result[0]["scope"] == "local"
+        assert result[0]["max_items"] == 20
+
+    def test_rejects_unknown_scope(self, tmp_path):
+        """Un ámbito fuera del catálogo debe informarse al cargar."""
+        feeds = [
+            {"name": "Medio", "url": "https://x.com", "scope": "planetario"}
+        ]
+        with pytest.raises(ConfigurationError, match="scope inválido"):
+            self._load(tmp_path, feeds)
+
+    def test_rejects_non_boolean_enabled(self, tmp_path):
+        """enabled debe ser booleano para evitar falsos activados."""
+        feeds = [{"name": "Medio", "url": "https://x.com", "enabled": "no"}]
+        with pytest.raises(ConfigurationError, match="enabled"):
+            self._load(tmp_path, feeds)
+
+    def test_rejects_negative_priority(self, tmp_path):
+        """La prioridad no puede ser negativa."""
+        feeds = [{"name": "Medio", "url": "https://x.com", "priority": -1}]
+        with pytest.raises(ConfigurationError, match="priority"):
+            self._load(tmp_path, feeds)
+
+    def test_rejects_non_positive_max_items(self, tmp_path):
+        """El cupo debe ser positivo; cero no tiene sentido como límite."""
+        feeds = [{"name": "Medio", "url": "https://x.com", "max_items": 0}]
+        with pytest.raises(ConfigurationError, match="max_items"):
+            self._load(tmp_path, feeds)
+
+    def test_rejects_non_list_exclude_sections(self, tmp_path):
+        """exclude_sections debe ser una lista de textos."""
+        feeds = [
+            {
+                "name": "Medio",
+                "url": "https://x.com",
+                "exclude_sections": "Deportes",
+            }
+        ]
+        with pytest.raises(ConfigurationError, match="exclude_sections"):
+            self._load(tmp_path, feeds)
+
+    def test_rejects_non_string_exclude_keyword(self, tmp_path):
+        """exclude_keywords no debe aceptar números dentro de la lista."""
+        feeds = [
+            {
+                "name": "Medio",
+                "url": "https://x.com",
+                "exclude_keywords": ["pronóstico", 3],
+            }
+        ]
+        with pytest.raises(ConfigurationError, match="exclude_keywords"):
+            self._load(tmp_path, feeds)

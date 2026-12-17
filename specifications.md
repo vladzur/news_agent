@@ -15,10 +15,12 @@ Automatizar la recopilación, filtrado y análisis de la agenda noticiosa nacion
 ### 2.1. Capa de Ingesta (Data Ingestion)
 
 - **Mecanismo:** Extracción de datos sin intermediarios mediante dos vías:
-  - `feedparser` para canales RSS/Atom.
+  - `requests` descarga el feed con un agente identificable y `feedparser` lo interpreta (RSS/Atom). Si la descarga HTTP falla, se intenta la lectura directa del feed. Se conserva el texto completo que el feed ya publica (`content`/`content:encoded`) cuando es más largo que el resumen, y se usa `updated_parsed` si falta `published_parsed`.
   - `requests` + `BeautifulSoup` para medios sin feed, con `"method": "scraping"` y selectores CSS configurables (`selectors.article`, `selectors.title` y, opcionalmente, `summary`, `date`, `link_prefix` y `request_headers`).
   
-- **Fuentes de Entrada:** Matriz de canales gestionada en un diccionario/configuración JSON independiente del código principal (`rss_feeds.json`).
+- **Fuentes de Entrada:** Matriz de canales gestionada en un diccionario/configuración JSON independiente del código principal (`rss_feeds.json`). Cada fuente puede declarar `enabled`, `scope` (`local`, `regional`, `national`, `international`), `priority`, `max_items`, `exclude_sections` y `exclude_keywords`. El catálogo vigente incluye medios locales de Villarrica y regionales de La Araucanía, además de fuentes nacionales e internacionales.
+
+- **Selección y ruido:** Antes de llegar al modelo se descarta lo que la fuente declara como ajeno al foco editorial. El filtro global retira secciones de deporte, espectáculos, farándula, horóscopo, loterías, clasificados, publirreportajes y avisos legales; cada fuente puede añadir secciones y palabras clave. Además se eliminan duplicados por URL, se aplica un cupo de artículos por medio (`max_items`, por defecto 30) y se procesan primero las fuentes de mayor prioridad. La decisión editorial final sigue en el modelo y en la revisión humana.
 
 - **Tolerancia a fallos:** Si un feed o un scraping falla, se registra el error y se continúa con el siguiente medio sin abortar la ejecución.
   
@@ -27,15 +29,15 @@ Automatizar la recopilación, filtrado y análisis de la agenda noticiosa nacion
 
 ### 2.2. Capa de Filtrado y Ventana de Tiempo
 
-- **Ventana Operativa:** El agente sólo procesará noticias cuya etiqueta de publicación (`published_parsed`) se encuentre dentro de las **últimas 96 horas (4 días)** respecto a la ejecución del script. Se usa `published_parsed`; una entrada sin esa fecha se descarta. La ventana es configurable con `TIME_WINDOW_HOURS`.
+- **Ventana Operativa:** El agente sólo procesará noticias cuya etiqueta de publicación (`published_parsed`) se encuentre dentro de las **últimas 96 horas (4 días)** respecto a la ejecución del script. Se usa `published_parsed` o, en su defecto, `updated_parsed`; una entrada sin ninguna de esas fechas se descarta. El descarte previo a la llamada al modelo evita que noticias locales o antiguas consuman cupo. La ventana es configurable con `TIME_WINDOW_HOURS`.
   
 - **Truncamiento de Datos:** Para optimizar la ventana de contexto y evitar ruido, cada noticia se limitará a:
   
   - Título completo.
     
-  - Nombre del medio emisor.
+  - Nombre del medio emisor, con su ámbito (`local`, `regional`, `nacional` o `internacional`) cuando está configurado.
     
-  - Resumen o descripción truncado a un máximo de **500 caracteres** (limpiando cualquier etiqueta HTML residual). Si el enriquecimiento con `trafilatura` logró extraer el texto completo, se usa ese texto como resumen de entrada y también se trunca a 500 caracteres. El límite es configurable con `SUMMARY_MAX_CHARS`.
+  - Resumen o descripción truncado a un máximo de **500 caracteres** (limpiando cualquier etiqueta HTML residual). Si el enriquecimiento con `trafilatura` logró extraer el texto completo, se usa ese texto como resumen de entrada y también se trunca a 500 caracteres. El límite es configurable con `SUMMARY_MAX_CHARS`. Si el feed ya trae el texto completo, se usa directamente sin descargar la nota.
     
 
 ### 2.3. Capa de Inteligencia (Cerebro IA)
@@ -72,6 +74,8 @@ El agente debe ceñirse estrictamente al perfil de identidad de *La Chispa Sur*:
 - **Excepción por temas prioritarios (`MAIN_TOPICS`):** cuando la variable de entorno `MAIN_TOPICS` está definida con un array JSON de temas, esos temas tienen prioridad sobre la distribución geográfica 3/2. La cantidad total sigue siendo cinco, pero la proporción entre propuestas nacionales e internacionales puede ajustarse para cubrirlos. Si no hay material suficiente para un tema prioritario, se marca «Requiere investigación adicional» en lugar de inventar contenido.
 
 - **Criterio de foco sin `MAIN_TOPICS`:** cuando la variable no está definida o está vacía, cada propuesta debe girar en torno a un solo eje temático, territorial, institucional o de conflicto, y solo puede relacionar hechos con conexión directa y verificable (misma política, actor, territorio, institución o causa estructural). Se prohíbe agrupar noticias de coyunturas distintas para forzar un cruce. En este modo se priorizan los ejes de la línea editorial de La Chispa Sur: derechos sociales, laborales y territoriales; crítica al neoliberalismo y al extractivismo; pueblos originarios y conflictos territoriales; derechos humanos y memoria; medio ambiente; salud, educación y vivienda; foco en Villarrica y La Araucanía; y, en lo internacional, pueblos oprimidos y políticas imperialistas.
+
+- **Foco territorial cuando hay material local:** si el material de entrada incluye fuentes locales o regionales con noticias relevantes, al menos una de las tres propuestas nacionales debe estar anclada en Villarrica o La Araucanía. Las fuentes locales son la primera pista de esos temas y no deben descartarse por su menor alcance. La cercanía geográfica no rebaja el estándar: las noticias locales triviales siguen excluidas.
 
 - **Foco único en la redacción de notas:** el artículo completo desarrolla exclusivamente el eje de la propuesta aprobada. No incorpora material de origen de otros temas ni fuerza conexiones para unirlo; si el material disponible no respalda el eje, lo descarta.
   

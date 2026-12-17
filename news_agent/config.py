@@ -346,6 +346,33 @@ DEFAULT_CLEAN_MAX_AGE_DAYS = 30
 # ---------------------------------------------------------------------------
 DEFAULT_FEEDS_PATH = "rss_feeds.json"
 
+# ---------------------------------------------------------------------------
+# Selección de fuentes de la pauta
+# ---------------------------------------------------------------------------
+# Cupo por medio antes de enviar el material al modelo. Sin tope, un diario
+# nacional con 100 entradas desplaza a los medios locales y regionales.
+DEFAULT_MAX_ITEMS_PER_FEED = 30
+
+# Ámbitos admitidos para clasificar una fuente. El ámbito local/regional se
+# etiqueta en el prompt para que el modelo identifique el material territorial.
+VALID_SOURCE_SCOPES = ("local", "regional", "national", "international")
+
+# Secciones que se descartan antes de construir el prompt. Se comparan contra
+# las etiquetas del feed, sin distinguir mayúsculas ni tildes. Son secciones
+# ajenas al foco editorial (deporte, espectáculos, horóscopo, avisos, etc.);
+# el resto del ruido se controla por fuente en rss_feeds.json.
+DEFAULT_EXCLUDED_SECTIONS = (
+    "deportes",
+    "el deportivo",
+    "espectaculos",
+    "farandula",
+    "horoscopo",
+    "loterias",
+    "clasificados",
+    "publirreportajes",
+    "avisos legales",
+)
+
 
 class ConfigurationError(Exception):
     """Excepción personalizada para errores de configuración del agente."""
@@ -508,6 +535,67 @@ def _validate_scraping_feed(feed: dict) -> None:
             )
 
 
+def _validate_feed_metadata(feed: dict) -> None:
+    """Valida los metadatos de selección de una fuente.
+
+    Los campos son opcionales para mantener compatibilidad con los catálogos
+    antiguos. Cuando se declaran, se exige el tipo correcto para que un error
+    de tipeo no pase silenciosamente al filtrado de noticias.
+
+    Args:
+        feed: Entrada del catálogo de fuentes.
+
+    Raises:
+        ConfigurationError: Si un metadato tiene un valor o tipo inválido.
+    """
+    name = feed["name"]
+
+    scope = feed.get("scope")
+    if scope is not None and (
+        not isinstance(scope, str) or scope.lower() not in VALID_SOURCE_SCOPES
+    ):
+        raise ConfigurationError(
+            f"Feed '{name}': scope inválido '{scope}'. "
+            f"Valores admitidos: {', '.join(VALID_SOURCE_SCOPES)}."
+        )
+
+    enabled = feed.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ConfigurationError(
+            f"Feed '{name}': 'enabled' debe ser booleano."
+        )
+
+    priority = feed.get("priority")
+    if priority is not None and (
+        isinstance(priority, bool)
+        or not isinstance(priority, (int, float))
+        or priority < 0
+    ):
+        raise ConfigurationError(
+            f"Feed '{name}': 'priority' debe ser un número mayor o igual a 0."
+        )
+
+    max_items = feed.get("max_items")
+    if max_items is not None and (
+        isinstance(max_items, bool)
+        or not isinstance(max_items, int)
+        or max_items <= 0
+    ):
+        raise ConfigurationError(
+            f"Feed '{name}': 'max_items' debe ser un entero positivo."
+        )
+
+    for key in ("exclude_sections", "exclude_keywords"):
+        value = feed.get(key)
+        if value is not None and (
+            not isinstance(value, list)
+            or any(not isinstance(element, str) for element in value)
+        ):
+            raise ConfigurationError(
+                f"Feed '{name}': '{key}' debe ser una lista de textos."
+            )
+
+
 def _validate_feed_entries(data: list) -> None:
     """Valida cada entrada de la matriz de feeds.
 
@@ -516,8 +604,8 @@ def _validate_feed_entries(data: list) -> None:
 
     Raises:
         ConfigurationError: Si una entrada no es un diccionario, le faltan los
-                            campos obligatorios, o declara un scraping sin los
-                            selectores necesarios.
+                            campos obligatorios, declara un scraping sin los
+                            selectores necesarios o tiene metadatos inválidos.
     """
     for idx, feed in enumerate(data):
         if not isinstance(feed, dict):
@@ -543,6 +631,8 @@ def _validate_feed_entries(data: list) -> None:
                 feed["name"],
                 method,
             )
+
+        _validate_feed_metadata(feed)
 
 
 def _read_social_config_file(file_path: Path) -> dict:

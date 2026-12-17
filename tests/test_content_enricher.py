@@ -550,3 +550,33 @@ class TestContentEnricherError:
         error = ContentEnricherError("https://x.com", "Error genérico")
         assert error.url == "https://x.com"
         assert error.detail == "Error genérico"
+
+
+class TestEnrichItemsFeedContent:
+    """Pruebas de enriquecimiento con contenido que ya viene en el feed."""
+
+    def test_skips_download_when_feed_provided_full_content(self, monkeypatch):
+        """Si la entrada ya trae texto completo, no debe descargarse la nota."""
+        items = [
+            {
+                "title": "Nota local",
+                "source": "Noticias del Lago",
+                "summary": "Resumen corto.",
+                "full_content": "Texto completo que ya venía en el feed.",
+                "link": "https://example.com/1",
+            }
+        ]
+        mock_fetch = Mock(
+            side_effect=AssertionError("no debe descargar el artículo")
+        )
+        monkeypatch.setattr(
+            "news_agent.content_enricher._fetch_article_content", mock_fetch
+        )
+
+        result = enrich_items(items, [{"name": "Noticias del Lago"}])
+
+        mock_fetch.assert_not_called()
+        assert (
+            result[0]["full_content"]
+            == "Texto completo que ya venía en el feed."
+        )

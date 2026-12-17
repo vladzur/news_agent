@@ -14,6 +14,15 @@ from typing import Any
 logger = logging.getLogger(__name__)
 DEFAULT_TITLE = "Sin título"
 
+# Etiquetas legibles del ámbito de cada fuente. El modelo usa esta marca para
+# distinguir el material local y regional del nacional e internacional.
+SOURCE_SCOPE_LABELS = {
+    "local": "local",
+    "regional": "regional",
+    "national": "nacional",
+    "international": "internacional",
+}
+
 # ---------------------------------------------------------------------------
 # System Prompt — Identidad Editorial de La Chispa Sur
 # ---------------------------------------------------------------------------
@@ -91,6 +100,12 @@ debes:
    justifica rebajar el estándar periodístico. Solo incorpora noticias locales \
    que tengan verdadero valor informativo, potencial de análisis o conexión con \
    procesos sociales, políticos o económicos más amplios.
+
+Cuando el material de entrada incluya fuentes locales o regionales con \
+noticias relevantes, **al menos una de las tres propuestas nacionales debe \
+estar anclada en Villarrica o La Araucanía**. Las fuentes locales son la \
+primera pista de esos temas; no las descartes por no tener el alcance de un \
+medio nacional.
 
 Cuando selecciones los temas, prioriza primero las noticias de fuentes \
 chilenas para las propuestas nacionales y luego usa las fuentes \
@@ -816,10 +831,15 @@ def build_user_prompt(
         source = item.get("source", "Fuente desconocida")
         summary = item.get("summary_clean", "")
         link = item.get("link", "")
+        scope = item.get("scope")
+        scope_label = SOURCE_SCOPE_LABELS.get(scope or "")
+        source_line = f"**Fuente:** {source}"
+        if scope_label:
+            source_line = f"{source_line} ({scope_label})"
 
         parts.append("---")
         parts.append(f"**Artículo {idx}:**")
-        parts.append(f"**Fuente:** {source}")
+        parts.append(source_line)
         parts.append(f"**Título:** {title}")
         if link:
             parts.append(f"**Enlace:** {link}")
@@ -871,8 +891,12 @@ def build_user_prompt(
         "- 🏠 **Foco territorial — Villarrica y La Araucanía**: presta especial "
         "atención a las noticias que mencionen Villarrica, La Araucanía o sus "
         "comunas. Son nuestra base territorial y tienen prioridad editorial. "
-        "No obstante, si una noticia local es trivial o sin trascendencia, "
-        "omítela: la cercanía geográfica no rebaja el estándar periodístico."
+        "Las fuentes locales y regionales están marcadas como tales en el "
+        "listado: úsalas como punto de partida y, cuando haya material "
+        "suficiente, dedica al menos una de las tres propuestas nacionales a "
+        "un tema de Villarrica o La Araucanía. No obstante, si una noticia "
+        "local es trivial o sin trascendencia, omítela: la cercanía geográfica "
+        "no rebaja el estándar periodístico."
     )
 
     if main_topics:

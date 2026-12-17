@@ -13,11 +13,13 @@ El agente recolecta noticias desde canales RSS y scraping web, las filtra por un
 Flujo automatizado que:
 
 1. **Ingesta de noticias** — Obtiene artículos desde múltiples fuentes configuradas en `rss_feeds.json`:
-   - **RSS**: Usa `feedparser` para canales RSS/Atom tradicionales.
+   - **RSS**: Descarga el feed con `requests` usando un agente identificable y lo interpreta con `feedparser`. Así se evitan bloqueos y respuestas incompletas de medios locales que rechazan el agente por defecto. Si la descarga HTTP falla, intenta la lectura directa del feed.
    - **Scraping web**: Usa `requests` + `BeautifulSoup` con selectores CSS configurables por sitio, para medios sin feed RSS.
+   - **Selección por fuente**: Respeta `enabled`, descarta secciones y palabras clave declaradas como ruido, deduplica por URL y aplica `max_items` priorizando los artículos más recientes. Las fuentes se procesan por `priority`: si dos medios publican el mismo enlace, se conserva la atribución de mayor prioridad.
+   - **Contenido del feed**: Conserva el texto completo que muchos feeds ya publican (`content`/`content:encoded`) cuando es más largo que el resumen, y usa `updated_parsed` si falta `published_parsed`.
    - Tolerancia a fallos individuales: si un feed o scraping falla, continúa con el siguiente.
-2. **Enriquecimiento de contenido** — Cuando el resumen RSS de un artículo es demasiado corto para un análisis de calidad (< 150 caracteres), el agente extrae el texto completo del artículo desde su URL usando `trafilatura`. Procesamiento paralelo con rate limiting por dominio y caché en archivo JSON para no re-descargar URLs ya visitadas. El enriquecimiento es best-effort: si falla, se conserva el resumen RSS original sin interrumpir el pipeline.
-3. **Filtrado temporal** — Descarta noticias con más de 4 días (96 horas) de antigüedad: una noticia anterior ya tiene desarrollos posteriores dentro de la ventana. Configurable.
+2. **Enriquecimiento de contenido** — Cuando el resumen RSS de un artículo es demasiado corto para un análisis de calidad (< 150 caracteres) y el feed no trajo el texto completo, el agente extrae el contenido del artículo desde su URL usando `trafilatura`. Procesamiento paralelo con rate limiting por dominio y caché en archivo JSON para no re-descargar URLs ya visitadas. El enriquecimiento es best-effort: si falla, se conserva el resumen RSS original sin interrumpir el pipeline. Se ejecuta solo sobre artículos dentro de la ventana de análisis.
+3. **Filtrado temporal** — Descarta noticias con más de 4 días (96 horas) de antigüedad: una noticia anterior ya tiene desarrollos posteriores dentro de la ventana. Configurable. El descarte previo a la llamada al modelo evita que noticias locales fuera de ventana consuman cupo.
 4. **Limpieza HTML** — Elimina etiquetas, comentarios, scripts y decodifica entidades HTML de los resúmenes.
 5. **Truncado inteligente** — Recorta resúmenes a 500 caracteres sin cortar palabras a la mitad.
 6. **Guardado intermedio de depuración (opcional)** — Con el flag `--debug`, guarda un archivo JSON con los artículos procesados (resumen RSS original, contenido extraído y resumen final) para comparar y ajustar el prompt.
@@ -243,6 +245,7 @@ news_agent/
 ├── orchestrator.py        # Orquestador del pipeline completo
 ├── config.py              # Carga de .env, validación de API key, feeds y configuración visual
 ├── rss_fetcher.py         # Ingesta RSS + despacho a scraping según método
+├── source_filters.py      # Filtros por sección/palabra clave, deduplicación y cupo por fuente
 ├── scraper.py             # Scraping web con requests + BeautifulSoup (selectores CSS)
 ├── content_enricher.py    # Extracción de texto completo con trafilatura + caché
 ├── news_filter.py         # Ventana temporal (96h / 4 días), limpieza HTML, truncado
@@ -375,15 +378,58 @@ Edita `rss_feeds.json` para agregar, quitar o modificar las fuentes de noticias.
 ```json
 [
     {
-        "name": "Nombre del Medio",
-        "url": "https://ejemplo.com/rss.xml"
+        "name": "Red Informativa",
+        "url": "https://www.redinformativa.cl/feed/",
+        "scope": "local",
+        "priority": 3,
+        "max_items": 20,
+        "enabled": true,
+        "exclude_sections": ["Deportes"],
+        "exclude_keywords": ["pronóstico", "busca personal"]
     }
 ]
 ```
 
+| Campo | Obligatorio | Descripción |
+|-------|:-----------:|-------------|
+| `name` | ✅ | Nombre descriptivo del medio |
+| `url` | ✅ | URL del feed RSS/Atom |
+| `scope` | ❌ | `local`, `regional`, `national` o `international`. Se etiqueta en el prompt para que el modelo distinga el material territorial |
+| `priority` | ❌ | Número; una prioridad mayor hace que la fuente se procese antes y gane si dos medios publican el mismo enlace |
+| `max_items` | ❌ | Cupo de artículos por medio (se conservan los más recientes). Por defecto `30` |
+| `enabled` | ❌ | Si es `false`, la fuente se omite sin error. Por defecto `true` |
+| `exclude_sections` | ❌ | Secciones o etiquetas del feed a descartar; la comparación ignora mayúsculas y tildes |
+| `exclude_keywords` | ❌ | Palabras clave a descartar si aparecen en el título o el resumen |
+| `enrich` | ❌ | Controla el enriquecimiento con `trafilatura`. Por defecto `true`; se omite si el feed ya trae el contenido completo |
+| `min_summary_length` | ❌ | Umbral de resumen por debajo del cual se intenta enriquecer (por defecto `150`) |
+| `timeout` | ❌ | Timeout HTTP de la descarga del feed, en segundos (por defecto `30`) |
+| `request_headers` | ❌ | Cabeceras HTTP adicionales para la descarga |
+
+> **Ruido descartado por defecto:** se eliminan las secciones `Deportes`, `El Deportivo`, `Espectáculos`, `Farándula`, `Horóscopo`, `Loterías`, `Clasificados`, `Publirreportajes` y `Avisos Legales`. El catálogo añade exclusiones por fuente (por ejemplo, `Mercados` en DF Diario o `Cartas al Director` en La Tercera). Los filtros son deterministas y conservadores: no deciden el enfoque editorial, solo retiran lo que la propia fuente etiqueta como ajeno al propósito de la pauta.
+
+#### Catálogo local y regional
+
+La pauta incluye fuentes locales de Villarrica y regionales de La Araucanía, etiquetadas con su ámbito. El resto de las fuentes nacionales e internacionales mantiene su cobertura y tiene cupos por medio para evitar que un diario desplace al material territorial.
+
+| Ámbito | Fuente | Feed |
+|--------|--------|------|
+| Local | Correo del Lago | `https://correodellago.cl/feed/` |
+| Local | Noticias del Lago | `https://www.noticiasdellago.cl/feed/` |
+| Local | Red Informativa | `https://www.redinformativa.cl/feed/` |
+| Local | Municipalidad de Villarrica | `https://www.munivillarrica.cl/feed/` |
+| Regional | El Diario de la Araucanía | `https://www.eldiariodelaaraucania.cl/feed/` |
+| Regional | Novena Digital | `https://novenadigital.cl/feed/` |
+| Regional | El Periódico | `https://www.elperiodico.cl/feed/` |
+| Regional | Tiempo21 | `https://www.tiempo21.cl/feed/` |
+| Regional | La Opiñón | `https://www.laopinon.cl/rss/noticias/local` |
+| Regional | UFRO | `https://www.ufro.cl/feed/` |
+| Regional | UFROMEDIOS | `https://www.ufromedios.cl/feed/` |
+
+Cuando hay material local o regional relevante, el prompt pide que al menos una de las tres propuestas nacionales esté anclada en Villarrica o La Araucanía. La cercanía geográfica no rebaja el estándar: las noticias locales triviales siguen excluidas por el criterio editorial.
+
 #### Fuentes con scraping web
 
-Para medios que no disponen de feed RSS, usa `"method": "scraping"` con selectores CSS:
+Para medios que no disponen de feed RSS, usa `"method": "scraping"` con selectores CSS. Los campos de selección (`scope`, `priority`, `max_items`, `enabled`, `exclude_sections` y `exclude_keywords`) también se aplican a estas fuentes:
 
 ```json
 [
@@ -602,6 +648,8 @@ Para ejecutar el agente de forma semanal (recomendado: domingo a las 23:00 o lun
 El agente implementa fail-safe en cada etapa del pipeline:
 
 - **Feed caído o scraping fallido** → registra el error, continúa con el siguiente medio.
+- **Fuente deshabilitada** → se omite sin error. Sirve para retirar temporalmente un medio sin borrar su configuración.
+- **Configuración de fuente inválida** → error descriptivo al cargar `rss_feeds.json` si `scope`, `enabled`, `priority`, `max_items`, `exclude_sections` o `exclude_keywords` tienen un tipo o valor inválido.
 - **Extracción de contenido fallida** → conserva el resumen RSS original. El enriquecimiento es best-effort y nunca interrumpe el pipeline.
 - **Timeout en trafilatura** → timeout configurable por hilo; si se excede, se descarta la extracción y se usa el resumen RSS.
 - **0 noticias en ventana** → aborta antes de llamar a la API (ahorro de tokens).

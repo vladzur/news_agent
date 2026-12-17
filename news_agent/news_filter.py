@@ -171,6 +171,9 @@ def filter_items(
                 "source": item.get("source", ""),
                 "summary_clean": truncated_summary,
                 "link": item.get("link"),
+                # Ámbito y prioridad de la fuente para etiquetar el prompt
+                "scope": item.get("scope"),
+                "priority": item.get("priority", 0),
                 # Campos de depuración preservados para el archivo intermedio
                 "summary_raw": item.get("summary") or "",
                 "full_content": item.get("full_content"),

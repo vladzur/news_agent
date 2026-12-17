@@ -863,3 +863,68 @@ class TestEditorialReviewPrompts:
         assert "Bajada" in result
         assert "Cuerpo" in result
         assert "Propuesta aprobada" not in result
+
+
+class TestBuildUserPromptSources:
+    """Pruebas de etiquetado del ámbito de las fuentes en la pauta."""
+
+    def test_labels_local_source_scope(self):
+        """Una fuente local debe quedar marcada como tal en el listado."""
+        items = [
+            {
+                "title": "Nota local",
+                "source": "Red Informativa",
+                "summary_clean": "Resumen",
+                "scope": "local",
+            }
+        ]
+
+        result = build_user_prompt(items)
+
+        assert "**Fuente:** Red Informativa (local)" in result
+
+    def test_labels_regional_source_scope(self):
+        items = [
+            {
+                "title": "Nota regional",
+                "source": "El Diario de la Araucanía",
+                "summary_clean": "Resumen",
+                "scope": "regional",
+            }
+        ]
+
+        result = build_user_prompt(items)
+
+        assert "**Fuente:** El Diario de la Araucanía (regional)" in result
+
+    def test_omits_scope_when_missing(self):
+        """Sin ámbito, el formato anterior se conserva."""
+
+        items = [
+            {
+                "title": "Nota",
+                "source": "Medio",
+                "summary_clean": "Resumen",
+            }
+        ]
+
+        result = build_user_prompt(items)
+
+        assert "**Fuente:** Medio" in result
+        assert "(local)" not in result
+
+    def test_requests_local_anchor_when_material_exists(self):
+        """El prompt debe pedir una propuesta nacional anclada en el territorio."""
+        items = [
+            {
+                "title": "Nota local",
+                "source": "Red Informativa",
+                "summary_clean": "Resumen",
+                "scope": "local",
+            }
+        ]
+
+        result = build_user_prompt(items)
+
+        assert "al menos una de las tres propuestas nacionales" in result
+        assert "Villarrica" in result

@@ -1,45 +1,164 @@
-[    
+[
+    {
+        "name": "Correo del Lago",
+        "url": "https://correodellago.cl/feed/",
+        "scope": "local",
+        "priority": 3,
+        "max_items": 20,
+        "enabled": true
+    },
+    {
+        "name": "Noticias del Lago",
+        "url": "https://www.noticiasdellago.cl/feed/",
+        "scope": "local",
+        "priority": 3,
+        "max_items": 20,
+        "enabled": true
+    },
+    {
+        "name": "Red Informativa",
+        "url": "https://www.redinformativa.cl/feed/",
+        "scope": "local",
+        "priority": 3,
+        "max_items": 20,
+        "enabled": true
+    },
+    {
+        "name": "Municipalidad de Villarrica",
+        "url": "https://www.munivillarrica.cl/feed/",
+        "scope": "local",
+        "priority": 3,
+        "max_items": 20,
+        "enabled": true
+    },
+    {
+        "name": "El Diario de la Araucanía",
+        "url": "https://www.eldiariodelaaraucania.cl/feed/",
+        "scope": "regional",
+        "priority": 2,
+        "max_items": 20,
+        "enabled": true
+    },
+    {
+        "name": "Novena Digital",
+        "url": "https://novenadigital.cl/feed/",
+        "scope": "regional",
+        "priority": 2,
+        "max_items": 20,
+        "enabled": true
+    },
+    {
+        "name": "El Periódico",
+        "url": "https://www.elperiodico.cl/feed/",
+        "scope": "regional",
+        "priority": 2,
+        "max_items": 20,
+        "enabled": true
+    },
+    {
+        "name": "Tiempo21",
+        "url": "https://www.tiempo21.cl/feed/",
+        "scope": "regional",
+        "priority": 2,
+        "max_items": 20,
+        "enabled": true
+    },
+    {
+        "name": "La Opiñón",
+        "url": "https://www.laopinon.cl/rss/noticias/local",
+        "scope": "regional",
+        "priority": 2,
+        "max_items": 15,
+        "enabled": true,
+        "exclude_keywords": [
+            "pronóstico",
+            "busca personal",
+            "busca trabajadores",
+            "ofrece empleos",
+            "vacantes",
+            "procesos de selección",
+            "postula hasta",
+            "convocatoria laboral"
+        ]
+    },
+    {
+        "name": "UFRO",
+        "url": "https://www.ufro.cl/feed/",
+        "scope": "regional",
+        "priority": 2,
+        "max_items": 15,
+        "enabled": true
+    },
+    {
+        "name": "UFROMEDIOS",
+        "url": "https://www.ufromedios.cl/feed/",
+        "scope": "regional",
+        "priority": 2,
+        "max_items": 15,
+        "enabled": true
+    },
     {
         "name": "Radio Nuevo Mundo",
-        "url": "https://radionuevomundo.cl/feed/"
-    },
-    {
-        "name": "BBC News Mundo",
-        "url": "https://feeds.bbci.co.uk/mundo/rss.xml"
-    },
-    {
-        "name": "Nodal",
-        "url": "https://www.nodal.am/feed/"
-    },
-    {
-        "name": "Jacobin América Latina",
-        "url": "https://jacobinlat.com/feed/"
-    },
-    {
-        "name": "Prensa Latina",
-        "url": "https://www.prensa-latina.cu/feed/"
+        "url": "https://radionuevomundo.cl/feed/",
+        "scope": "national",
+        "priority": 1,
+        "max_items": 15,
+        "enabled": true
     },
     {
         "name": "Ciper Chile",
-        "url": "https://www.ciperchile.cl/feed/"
-    },    
+        "url": "https://www.ciperchile.cl/feed/",
+        "scope": "national",
+        "priority": 1,
+        "max_items": 20,
+        "enabled": true
+    },
     {
         "name": "La Tercera",
-        "url": "https://www.latercera.com/arc/outboundfeeds/rss/?outputType=xml"
+        "url": "https://www.latercera.com/arc/outboundfeeds/rss/?outputType=xml",
+        "scope": "national",
+        "priority": 1,
+        "max_items": 25,
+        "enabled": true,
+        "exclude_sections": [
+            "El Deportivo",
+            "Cartas al Director",
+            "Paula",
+            "Publirreportajes",
+            "Videos",
+            "Servicios"
+        ]
     },
     {
         "name": "Cooperativa",
-        "url": "https://www.cooperativa.cl/noticias/site/tax/port/all/rss_3___1.xml"
+        "url": "https://www.cooperativa.cl/noticias/site/tax/port/all/rss_3___1.xml",
+        "scope": "national",
+        "priority": 1,
+        "max_items": 20,
+        "enabled": true
     },
     {
         "name": "DF Diario",
-        "url": "https://www.df.cl/noticias/site/list/port/rss.xml"
+        "url": "https://www.df.cl/noticias/site/list/port/rss.xml",
+        "scope": "national",
+        "priority": 1,
+        "max_items": 20,
+        "enabled": true,
+        "exclude_sections": [
+            "Mercados",
+            "Doble Click",
+            "Primer Click"
+        ]
     },
     {
         "name": "El Mostrador",
         "url": "https://www.elmostrador.cl",
+        "scope": "national",
+        "priority": 1,
+        "max_items": 20,
         "method": "scraping",
         "enrich": false,
+        "enabled": true,
         "selectors": {
             "article": "h2:has(a[href]), h3:has(a[href]), h4:has(a[href])",
             "title": "a[href]",
@@ -50,26 +169,82 @@
     },
     {
         "name": "El Siglo",
-        "url": "https://elsiglo.cl/feed/"
+        "url": "https://elsiglo.cl/feed/",
+        "scope": "national",
+        "priority": 1,
+        "max_items": 15,
+        "enabled": true
     },
     {
         "name": "El Ciudadano",
-        "url": "https://www.elciudadano.com/feed/"
+        "url": "https://www.elciudadano.com/feed/",
+        "scope": "national",
+        "priority": 1,
+        "max_items": 15,
+        "enabled": true
     },
     {
-        "name" :  "The Clinic",
-        "url": "https://www.theclinic.cl/feed/"
+        "name": "The Clinic",
+        "url": "https://www.theclinic.cl/feed/",
+        "scope": "national",
+        "priority": 1,
+        "max_items": 15,
+        "enabled": true
     },
     {
         "name": "Radio Universidad de Chile",
-        "url": "https://radio.uchile.cl/feed/"
+        "url": "https://radio.uchile.cl/feed/",
+        "scope": "national",
+        "priority": 1,
+        "max_items": 20,
+        "enabled": true
     },
     {
-        "name": " La Izquierda Diario",
-        "url": "https://www.laizquierdadiario.com.ve/spip.php?page=backend_ve"
+        "name": "BBC News Mundo",
+        "url": "https://feeds.bbci.co.uk/mundo/rss.xml",
+        "scope": "international",
+        "priority": 1,
+        "max_items": 20,
+        "enabled": true
+    },
+    {
+        "name": "Nodal",
+        "url": "https://www.nodal.am/feed/",
+        "scope": "international",
+        "priority": 1,
+        "max_items": 15,
+        "enabled": true
+    },
+    {
+        "name": "Jacobin América Latina",
+        "url": "https://jacobinlat.com/feed/",
+        "scope": "international",
+        "priority": 1,
+        "max_items": 15,
+        "enabled": true
+    },
+    {
+        "name": "Prensa Latina",
+        "url": "https://www.prensa-latina.cu/feed/",
+        "scope": "international",
+        "priority": 1,
+        "max_items": 15,
+        "enabled": true
+    },
+    {
+        "name": "La Izquierda Diario",
+        "url": "https://www.laizquierdadiario.com.ve/spip.php?page=backend_ve",
+        "scope": "international",
+        "priority": 1,
+        "max_items": 10,
+        "enabled": true
     },
     {
         "name": "Prensa Opal",
-        "url": "https://prensaopal.cl/feed/"
+        "url": "https://prensaopal.cl/feed/",
+        "scope": "international",
+        "priority": 1,
+        "max_items": 10,
+        "enabled": true
     }
 ]
